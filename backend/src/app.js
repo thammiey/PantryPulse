@@ -8,7 +8,7 @@
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { db, ensureSchema } from './db.js';
 import { adminPage } from './admin.js';
-import { AiError, medicineInfo } from './ai.js';
+import { AiError, productInfo } from './ai.js';
 
 // ---------------------------------------------------------------------------------
 // Small helpers
@@ -342,7 +342,7 @@ async function expireStale() {
 
 async function getListingRow(id) {
   const rs = await db().execute({
-    sql: `SELECT l.*, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
+    sql: `SELECT l.*, (SELECT created_at FROM listing_photos p WHERE p.listing_id = l.id) AS photo_ts, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
                  d.opening_hours AS donor_hours, c.name AS claimer_name
           FROM listings l JOIN users d ON d.id = l.donor_id LEFT JOIN users c ON c.id = l.claimed_by_user_id
           WHERE l.id = ?`,
@@ -377,6 +377,7 @@ async function view(row, viewer, extra = {}) {
     },
     approxLat: approx(Number(row.lat)),
     approxLon: approx(Number(row.lon)),
+    photoUrl: row.photo_ts == null ? null : `/listings/${row.id}/photo?v=${row.photo_ts}`,
     isMine: Boolean(isDonor),
     claimedByMe: Boolean(isClaimer),
     ...extra,
@@ -411,6 +412,39 @@ async function view(row, viewer, extra = {}) {
     out.myRequestStatus = mine.rows[0]?.status ?? null;
   }
   return out;
+}
+
+const MAX_PHOTO_BYTES = 700_000;
+
+/** The donor attaches (or replaces) one JPEG photo. The app resizes and strips location data before sending. */
+async function uploadPhoto(user, id, body) {
+  const owner = await db().execute({ sql: 'SELECT donor_id FROM listings WHERE id = ?', args: [id] });
+  if (!owner.rows.length) throw new HttpError(404, 'not_found', 'This giveaway no longer exists');
+  if (owner.rows[0].donor_id !== user.id) throw new HttpError(403, 'forbidden', 'Only the donor can add a photo');
+  const b64 = typeof body?.image === 'string' ? body.image.replace(/^data:image\/\w+;base64,/, '') : '';
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length < 100 || buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff) throw bad('invalid_image', 'Please send a JPEG photo');
+  if (buf.length > MAX_PHOTO_BYTES) throw bad('image_too_large', 'That photo is too large');
+  await db().execute({
+    sql: `INSERT INTO listing_photos (listing_id, data, created_at) VALUES (?, ?, ?)
+          ON CONFLICT(listing_id) DO UPDATE SET data = excluded.data, created_at = excluded.created_at`,
+    args: [id, b64, clock()],
+  });
+  return { listing: await loadView(id, user) };
+}
+
+/** Public: anyone who can see a live giveaway can see its photo. */
+async function servePhoto(res, id) {
+  const rs = await db().execute({
+    sql: `SELECT p.data FROM listing_photos p JOIN listings l ON l.id = p.listing_id
+          WHERE p.listing_id = ? AND l.status IN ('available','reserved','picked_up')`,
+    args: [id],
+  });
+  if (!rs.rows.length) throw new HttpError(404, 'not_found', 'No photo');
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.end(Buffer.from(rs.rows[0].data, 'base64'));
 }
 
 async function loadView(id, viewer, extra) {
@@ -448,7 +482,7 @@ async function nearby(user, query) {
   let categoryFilter = '';
   if (query.category) { categoryFilter = 'AND l.category = ?'; args.push(String(query.category)); }
   const rs = await db().execute({
-    sql: `SELECT l.*, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
+    sql: `SELECT l.*, (SELECT created_at FROM listing_photos p WHERE p.listing_id = l.id) AS photo_ts, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
                  d.opening_hours AS donor_hours, NULL AS claimer_name
           FROM listings l JOIN users d ON d.id = l.donor_id
           WHERE l.status = 'available' AND l.lat BETWEEN ? AND ? AND l.lon BETWEEN ? AND ?
@@ -473,7 +507,7 @@ async function nearby(user, query) {
 async function myListings(user) {
   await expireStale();
   const rs = await db().execute({
-    sql: `SELECT l.*, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
+    sql: `SELECT l.*, (SELECT created_at FROM listing_photos p WHERE p.listing_id = l.id) AS photo_ts, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
                  d.opening_hours AS donor_hours, c.name AS claimer_name
           FROM listings l JOIN users d ON d.id = l.donor_id LEFT JOIN users c ON c.id = l.claimed_by_user_id
           WHERE l.donor_id = ? ORDER BY l.created_at DESC LIMIT 200`,
@@ -487,7 +521,7 @@ async function myListings(user) {
 async function myClaims(user) {
   await expireStale();
   const rs = await db().execute({
-    sql: `SELECT DISTINCT l.*, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
+    sql: `SELECT DISTINCT l.*, (SELECT created_at FROM listing_photos p WHERE p.listing_id = l.id) AS photo_ts, d.name AS donor_name, d.account_type AS donor_type, d.shop_name AS donor_shop,
                  d.opening_hours AS donor_hours, NULL AS claimer_name
           FROM listings l JOIN users d ON d.id = l.donor_id
           LEFT JOIN claim_requests r ON r.listing_id = l.id AND r.requester_id = ?
@@ -819,6 +853,7 @@ route('GET', '/listings/nearby', true, (c) => nearby(c.user, c.query));
 route('GET', '/listings/mine', true, (c) => myListings(c.user));
 route('GET', '/claims/mine', true, (c) => myClaims(c.user));
 route('GET', '/listings/:id', true, (c) => listingDetail(c.user, c.params.id, c.query));
+route('POST', '/listings/:id/photo', true, (c) => uploadPhoto(c.user, c.params.id, c.body));
 route('POST', '/listings/:id/claim', true, (c) => claim(c.user, c.params.id));
 route('POST', '/listings/:id/requests', true, (c) => requestClaim(c.user, c.params.id, c.body));
 route('DELETE', '/listings/:id/requests', true, (c) => withdrawRequest(c.user, c.params.id));
@@ -828,15 +863,17 @@ route('POST', '/listings/:id/release', true, (c) => release(c.user, c.params.id,
 route('POST', '/listings/:id/cancel-claim', true, (c) => cancelClaim(c.user, c.params.id));
 route('POST', '/listings/:id/picked-up', true, (c) => markPickedUp(c.user, c.params.id));
 route('POST', '/listings/:id/cancel', true, (c) => cancelListing(c.user, c.params.id));
-route('POST', '/ai/medicine', false, async (c) => {
+const aiRoute = (forceKind) => async (c) => {
   const fwd = String(c.req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
   try {
-    return await medicineInfo(c.body, { ip: fwd || c.req.socket?.remoteAddress || 'unknown' });
+    return await productInfo(forceKind ? { ...c.body, kind: forceKind } : c.body, { ip: fwd || c.req.socket?.remoteAddress || 'unknown' });
   } catch (e) {
     if (e instanceof AiError) throw new HttpError(e.status, e.code, e.message);
     throw e;
   }
-});
+};
+route('POST', '/ai/product', false, aiRoute());            // body: { name, brand?, kind: medicine | cosmetic | other }
+route('POST', '/ai/medicine', false, aiRoute('medicine')); // original endpoint
 route('GET', '/admin/api/overview', false, (c) => { requireAdmin(c.req); return adminOverview(); });
 route('POST', '/admin/api/listings/:id/remove', false, (c) => { requireAdmin(c.req); return adminRemove(c.params.id); });
 
@@ -868,6 +905,8 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && path === '/') {
       return send(res, 200, { service: 'pantrypulse-api', docs: 'https://github.com/shajaurahman1/PantryPulse/blob/main/backend/README.md' });
     }
+    const photo = req.method === 'GET' ? /^\/listings\/([^/]+)\/photo\/?$/.exec(path) : null;
+    if (photo) { await ensureSchema(); return await servePhoto(res, decodeURIComponent(photo[1])); }
     const match = routes.find((r) => r.method === req.method && r.re.test(path));
     if (!match) throw new HttpError(404, 'not_found', `No route for ${req.method} ${path}`);
     await ensureSchema();

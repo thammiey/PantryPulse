@@ -170,19 +170,28 @@ fun EditorScreen(
             // Category
             CategoryDropdown(vm.category, vm::selectCategory)
 
-            // What medicines and cosmetics are for
-            if (vm.category.kind != com.pantrypulse.app.domain.ItemKind.FOOD) {
-                val isMedicine = vm.category.kind == com.pantrypulse.app.domain.ItemKind.MEDICINE
+            // About this product: what it is and how it's used (auto-loads shortly after the name is typed or scanned)
+            LaunchedEffect(vm.name, vm.category) {
+                val n = vm.name.trim()
+                if (n.length >= 3 && vm.useInfoFor != n && vm.effectiveKind != com.pantrypulse.app.domain.ItemKind.FOOD) {
+                    kotlinx.coroutines.delay(900)
+                    vm.loadUse()
+                }
+            }
+            if (vm.name.trim().length >= 3) {
+                val kind = vm.effectiveKind
+                val isMedicine = kind == com.pantrypulse.app.domain.ItemKind.MEDICINE
                 val shown = if (vm.useInfoFor == vm.name.trim()) vm.useInfo else UseState.Idle
                 PulseCard {
-                    EyebrowText("What it's used for")
+                    EyebrowText("About this product")
                     when (shown) {
                         UseState.Idle -> {
                             Text(
-                                "Scan the barcode or type the name, then see what this is for and how it is generally used.",
+                                if (kind == com.pantrypulse.app.domain.ItemKind.FOOD) "See a short description of this product."
+                                else "Looking up what this is for…",
                                 style = MaterialTheme.typography.bodySmall, color = c.muted,
                             )
-                            SecondaryButton("Show usage", { vm.loadUse() })
+                            SecondaryButton("Show description", { vm.loadUse() })
                         }
                         UseState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), color = c.accent, strokeWidth = 2.dp)
@@ -201,11 +210,49 @@ fun EditorScreen(
                             Text("Source: ${shown.use.source}", style = MaterialTheme.typography.bodySmall, color = c.muted)
                             if (isMedicine) Text(com.pantrypulse.app.domain.UseGuide.MEDICINE_DISCLAIMER, style = MaterialTheme.typography.bodySmall, color = c.accent)
                         }
-                        UseState.None -> Text(
-                            if (isMedicine) "No usage information found for this name. Check the leaflet in the box or ask a pharmacist. Typing the brand or generic name (for example \"paracetamol\") can help."
-                            else "No usage information found for this product. Check the instructions on the pack.",
-                            style = MaterialTheme.typography.bodySmall, color = c.muted,
-                        )
+                        is UseState.None -> {
+                            Text(
+                                if (isMedicine) "No description found for this name. Check the leaflet in the box or ask a pharmacist."
+                                else "No description found for this product.",
+                                style = MaterialTheme.typography.bodySmall, color = c.muted,
+                            )
+                            shown.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.accent) }
+                            SecondaryButton("Try again", { vm.loadUse() })
+                        }
+                    }
+                }
+            }
+
+            // Medicine reminders: a notification at the same times every day
+            if (vm.name.trim().length >= 3 && vm.effectiveKind == com.pantrypulse.app.domain.ItemKind.MEDICINE) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val all = vm.reminders.collectAsState(initial = emptyList()).value
+                val mine = all.firstOrNull { it.name.equals(vm.name.trim(), ignoreCase = true) }
+                PulseCard {
+                    EyebrowText("Remind me to take it")
+                    Text("Get a notification at the same times every day. Tap Taken or Snooze on the notification.", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    ChipRow {
+                        listOf(8 * 60, 13 * 60, 18 * 60, 21 * 60).forEach { m ->
+                            val on = mine?.minutes?.contains(m) == true
+                            PillChip(com.pantrypulse.app.domain.ReminderTime.label(m), on, {
+                                if (on && mine != null) vm.removeReminderTime(mine.id, m) else vm.addReminder(m)
+                            })
+                        }
+                    }
+                    mine?.let { r ->
+                        r.minutes.filter { it !in listOf(8 * 60, 13 * 60, 18 * 60, 21 * 60) }.forEach { m ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(com.pantrypulse.app.domain.ReminderTime.label(m), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                TextButton({ vm.removeReminderTime(r.id, m) }) { Text("Remove") }
+                            }
+                        }
+                    }
+                    SecondaryButton("Pick another time", {
+                        android.app.TimePickerDialog(context, { _, h, min -> vm.addReminder(h * 60 + min) }, 8, 0, false).show()
+                    })
+                    if (!com.pantrypulse.app.notifications.MedicineReminders.canScheduleExact(context)) {
+                        Text("Android may delay reminders a few minutes unless you allow exact alarms.", style = MaterialTheme.typography.bodySmall, color = c.accent)
+                        SecondaryButton("Allow exact alarms", { com.pantrypulse.app.notifications.MedicineReminders.openExactAlarmSettings(context) })
                     }
                 }
             }

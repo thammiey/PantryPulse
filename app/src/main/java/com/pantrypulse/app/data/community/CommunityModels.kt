@@ -62,7 +62,11 @@ data class Listing(
     val claimedByName: String?,
     val requests: List<ClaimRequest>,
     val clientProductId: Long?,
+    /** Path of the donor's photo on the server (e.g. /listings/<id>/photo?v=123), or null. */
+    val photoUrl: String? = null,
 ) {
+    /** Full address of the photo for loading, or null when there isn't one. */
+    val photoFullUrl: String? get() = photoUrl?.let { com.pantrypulse.app.BuildConfig.COMMUNITY_API_URL.trimEnd('/') + it }
     val pendingRequests get() = requests.filter { it.status == "pending" }
 }
 
@@ -149,6 +153,7 @@ object CommunityJson {
                 ClaimRequest(r.getString("id"), r.optString("name"), r.optString("message"), r.optString("status"), r.optLong("createdAt"))
             },
             clientProductId = if (o.has("clientProductId") && !o.isNull("clientProductId")) o.getLong("clientProductId") else null,
+            photoUrl = o.optStr("photoUrl"),
         )
     }
 

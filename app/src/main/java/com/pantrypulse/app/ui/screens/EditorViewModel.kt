@@ -15,7 +15,7 @@ sealed interface UseState {
     data object Idle : UseState
     data object Loading : UseState
     data class Found(val use: com.pantrypulse.app.domain.ProductUse) : UseState
-    data object None : UseState
+    data class None(val note: String? = null) : UseState
 }
 
 sealed interface LookupState {
@@ -89,15 +89,39 @@ class EditorViewModel(private val container: AppContainer, private val productId
     }
 
     /** Looks up what a medicine or cosmetic is for, from its name. Does nothing for food. */
+    /**
+     * Medicine, cosmetic or neither, judged from the category the person picked and, when the category is
+     * still the default, from the name itself ("Crocin" is a medicine even if the category wasn't changed).
+     */
+    val effectiveKind: com.pantrypulse.app.domain.ItemKind
+        get() {
+            val n = name.trim()
+            return when {
+                category.kind != com.pantrypulse.app.domain.ItemKind.FOOD -> category.kind
+                com.pantrypulse.app.domain.UseGuide.medicine(n) != null -> com.pantrypulse.app.domain.ItemKind.MEDICINE
+                com.pantrypulse.app.domain.UseGuide.cosmetic(n) != null -> com.pantrypulse.app.domain.ItemKind.COSMETICS
+                else -> com.pantrypulse.app.domain.ItemKind.FOOD
+            }
+        }
+
+    /** Medicine reminders (stored on the phone), shown and edited from the editor and Profile. */
+    val reminders = container.reminders.all
+    fun addReminder(minuteOfDay: Int) {
+        val n = name.trim()
+        if (n.isNotEmpty()) viewModelScope.launch { container.reminders.addTime(n, minuteOfDay) }
+    }
+    fun removeReminderTime(id: String, minuteOfDay: Int) { viewModelScope.launch { container.reminders.removeTime(id, minuteOfDay) } }
+
+    /** Describes the product from its name: what it is, how it's used, what to watch out for. */
     fun loadUse() {
         val n = name.trim()
-        if (n.isEmpty() || category.kind == com.pantrypulse.app.domain.ItemKind.FOOD) return
+        if (n.length < 3) return
         useInfoFor = n
         useInfo = UseState.Loading
-        val kind = category.kind
+        val kind = effectiveKind
         viewModelScope.launch {
-            useInfo = runCatching { container.productUse.find(n, brand.trim().ifBlank { null }, kind) }
-                .getOrNull()?.let { UseState.Found(it) } ?: UseState.None
+            val found = runCatching { container.productUse.find(n, brand.trim().ifBlank { null }, kind) }.getOrNull()
+            useInfo = found?.let { UseState.Found(it) } ?: UseState.None(container.productUse.lastAiNote)
         }
     }
 

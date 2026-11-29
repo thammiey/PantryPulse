@@ -267,6 +267,8 @@ fun ProfileScreen(
             }
         }
 
+        item { MedicineRemindersSection(vm) }
+
         item {
             PulseCard(padding = 12.dp) {
                 ActionRow(Icons.Outlined.VolunteerActivism, "Food rescue near me", onRescue, "Food banks, community fridges & sharing points", tint = c.accent)

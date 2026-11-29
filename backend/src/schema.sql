@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS claim_requests (
 );
 CREATE INDEX IF NOT EXISTS requests_listing ON claim_requests(listing_id, status);
 
+-- Optional photo of the item, uploaded by the donor (JPEG, base64). Kept apart from listings so feed queries stay light.
+CREATE TABLE IF NOT EXISTS listing_photos (
+  listing_id TEXT PRIMARY KEY REFERENCES listings(id) ON DELETE CASCADE,
+  data       TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 -- Per-user activity feed that the app polls to show notifications.
 CREATE TABLE IF NOT EXISTS events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

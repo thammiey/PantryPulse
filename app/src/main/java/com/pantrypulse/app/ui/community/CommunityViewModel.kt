@@ -130,11 +130,21 @@ class CommunityViewModel(val container: AppContainer) : ViewModel() {
     fun pickedUp(l: Listing) = act(l.id, "Marked as picked up. Thanks for rescuing food!", { repo.markPickedUp(l.id) })
     fun cancelListing(l: Listing) = act(l.id, "Giveaway withdrawn.", { repo.cancelListing(l.id) })
 
-    fun create(listings: List<NewListing>, onDone: (String?) -> Unit) {
+    /** Posts one giveaway (optionally with a photo of the item) or a batch. The photo upload never blocks the giveaway going live. */
+    fun create(listings: List<NewListing>, photo: android.net.Uri? = null, context: Context? = null, onDone: (String?) -> Unit) {
         viewModelScope.launch {
+            var posted: Listing? = null
             val err = runCatching {
-                if (listings.size == 1) repo.createListing(listings.first()) else repo.createBatch(listings)
+                if (listings.size == 1) { posted = repo.createListing(listings.first()) } else { repo.createBatch(listings) }
+                Unit
             }.exceptionOrNull()?.let(::friendly)
+            if (err == null && photo != null && context != null && posted != null) {
+                val sent = runCatching {
+                    val jpeg = com.pantrypulse.app.data.community.PhotoCompressor.toJpeg(context, photo) ?: error("unreadable photo")
+                    repo.uploadPhoto(posted!!.id, jpeg)
+                }
+                if (sent.isFailure) message("Your giveaway is live, but the photo couldn't be uploaded.")
+            }
             onDone(err)
             if (err == null) { tab = GiveawayTab.GIVING; refreshAll() }
         }

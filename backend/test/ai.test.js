@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AiError, medicineInfo, resetAiForTests } from '../src/ai.js';
+import { AiError, medicineInfo, productInfo, resetAiForTests } from '../src/ai.js';
 
 const env = { GEMINI_API_KEY: 'test-key' };
 const reply = (obj) => async () => ({
@@ -53,4 +53,15 @@ test('reports an AI outage as a 502', async () => {
     medicineInfo({ name: 'x' }, { env, fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }) }),
     (e) => e instanceof AiError && e.status === 502,
   );
+});
+
+test('describes cosmetics and everyday products with a prompt that matches the kind', async () => {
+  let sent;
+  const fetchImpl = async (url, init) => { sent = JSON.parse(init.body); return reply({ known: true, uses: 'A daily face wash.', directions: 'Massage on damp skin, then rinse.' })(); };
+  const r = await productInfo({ name: 'Himalaya Neem Face Wash', kind: 'cosmetic' }, { env, fetchImpl });
+  assert.equal(r.known, true);
+  assert.match(sent.systemInstruction.parts[0].text, /cosmetics and personal-care/);
+  const f = await productInfo({ name: 'Basmati rice', kind: 'banana' }, { env, fetchImpl });
+  assert.match(sent.systemInstruction.parts[0].text, /everyday food and household/);
+  assert.equal(f.known, true);
 });

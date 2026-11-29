@@ -299,3 +299,31 @@ test('notifyRadiusKm is validated', async () => {
   assert.equal(r.status, 400);
   assert.equal(r.body.error, 'invalid_radius');
 });
+
+test('the donor can attach a photo, anyone can see it, and nobody else can upload one', async () => {
+  const donor = await newUser();
+  const other = await newUser();
+  const listing = await newListing(donor.token);
+  assert.equal(listing.photoUrl, null);
+  const jpegBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]);
+  const image = jpegBytes.toString('base64');
+
+  let r = await call('POST', `/listings/${listing.id}/photo`, { token: other.token, body: { image } });
+  assert.equal(r.status, 403);
+
+  r = await call('POST', `/listings/${listing.id}/photo`, { token: donor.token, body: { image: Buffer.from('definitely not a jpeg'.repeat(20)).toString('base64') } });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'invalid_image');
+
+  r = await call('POST', `/listings/${listing.id}/photo`, { token: donor.token, body: { image } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(r.body.listing.photoUrl, new RegExp(`^/listings/${listing.id}/photo\\?v=\\d+$`));
+
+  const img = await fetch(base + r.body.listing.photoUrl); // public: no login needed
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), jpegBytes);
+
+  const feed = await call('GET', `/listings/nearby?lat=${HOME.lat}&lon=${HOME.lon}&radiusKm=5`, { token: other.token });
+  assert.ok(feed.body.listings.find((l) => l.id === listing.id)?.photoUrl);
+});

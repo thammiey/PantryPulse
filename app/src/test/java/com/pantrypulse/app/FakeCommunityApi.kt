@@ -71,6 +71,11 @@ class FakeCommunityApi : CommunityApi {
         return fromDraft(listing).also { listings += it }
     }
     override suspend fun createBatch(token: String, listings: List<NewListing>) = listings.map { createListing(token, it) }
+    var photosUploaded = 0
+    override suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing {
+        photosUploaded++
+        return update(listingId) { it.copy(photoUrl = "/listings/$listingId/photo?v=1") }
+    }
 
     override suspend fun nearby(token: String, lat: Double, lon: Double, radiusKm: Double, sortByUrgency: Boolean) =
         listings.filter { !it.isMine && it.status == ListingStatus.AVAILABLE && (it.distanceKm ?: 0.0) <= radiusKm }

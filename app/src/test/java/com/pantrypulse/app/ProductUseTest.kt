@@ -68,3 +68,30 @@ class AiUseTest {
         assertNull(ProductUseClient.parseAi("""{"known":true,"uses":" "}"""))
     }
 }
+
+class ReminderTimeTest {
+    private val utc = java.time.ZoneId.of("UTC")
+    private fun at(h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 11, 28, h, m, 0, 0, utc)
+
+    @Test fun picksLaterTodayWhenTheTimeHasNotPassed() {
+        assertEquals(at(20, 0), com.pantrypulse.app.domain.ReminderTime.next(at(9, 30), 20 * 60))
+    }
+
+    @Test fun picksTomorrowWhenTheTimeHasPassedOrIsNow() {
+        assertEquals(at(8, 0).plusDays(1), com.pantrypulse.app.domain.ReminderTime.next(at(9, 30), 8 * 60))
+        assertEquals(at(9, 30).plusDays(1), com.pantrypulse.app.domain.ReminderTime.next(at(9, 30), 9 * 60 + 30))
+    }
+
+    @Test fun formatsTimes() {
+        assertEquals("8:00 am", com.pantrypulse.app.domain.ReminderTime.label(8 * 60))
+        assertEquals("12:05 pm", com.pantrypulse.app.domain.ReminderTime.label(12 * 60 + 5))
+        assertEquals("12:00 am", com.pantrypulse.app.domain.ReminderTime.label(0))
+        assertEquals("9:30 pm", com.pantrypulse.app.domain.ReminderTime.label(21 * 60 + 30))
+    }
+
+    @Test fun remindersSurviveStorageRoundTrip() {
+        val list = listOf(com.pantrypulse.app.data.repo.MedicineReminder("a", "Crocin", listOf(480, 1260)))
+        assertEquals(list, com.pantrypulse.app.data.repo.ReminderStore.decode(com.pantrypulse.app.data.repo.ReminderStore.encode(list)))
+        assertEquals(emptyList<com.pantrypulse.app.data.repo.MedicineReminder>(), com.pantrypulse.app.data.repo.ReminderStore.decode("not json"))
+    }
+}

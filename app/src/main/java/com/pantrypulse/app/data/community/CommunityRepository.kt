@@ -116,6 +116,7 @@ class CommunityRepository(
 
     suspend fun createListing(listing: NewListing) = api.createListing(token(), listing)
     suspend fun createBatch(listings: List<NewListing>) = api.createBatch(token(), listings)
+    suspend fun uploadPhoto(listingId: String, jpeg: ByteArray) = api.uploadPhoto(token(), listingId, jpeg)
     suspend fun nearby(lat: Double, lon: Double, radiusKm: Double, urgency: Boolean) = api.nearby(token(), lat, lon, radiusKm, urgency)
     suspend fun listing(id: String) = api.listing(token(), id)
     suspend fun myClaims() = api.myClaims(token())

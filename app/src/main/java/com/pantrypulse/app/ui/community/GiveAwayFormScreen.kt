@@ -113,6 +113,8 @@ fun GiveAwayFormScreen(vm: MainViewModel, cvm: CommunityViewModel, productId: Lo
     val settings = remember { PickupSettings(defaultDeadline(null)) }
     var posting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var photo by remember { mutableStateOf<android.net.Uri?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(productId) {
         if (productId != null) {
@@ -148,6 +150,8 @@ fun GiveAwayFormScreen(vm: MainViewModel, cvm: CommunityViewModel, productId: Lo
         }
         PulseTextField(notes, { notes = it.take(200) }, "Notes (optional)", singleLine = false, minLines = 2)
 
+        GiveawayPhotoPicker(photo, { photo = it }, { vm.message(it) })
+
         PickupSettingsForm(cvm, settings)
 
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -166,7 +170,7 @@ fun GiveAwayFormScreen(vm: MainViewModel, cvm: CommunityViewModel, productId: Lo
                             areaLabel = settings.areaLabel.trim(), pickupAddress = settings.address.trim(), pickupInstructions = settings.instructions.trim(),
                             claimMode = settings.claimMode, clientProductId = product?.id,
                         ),
-                    )) { err ->
+                    ), photo, context) { err ->
                         posting = false
                         if (err == null) { vm.message("“${title.trim()}” is live for people nearby."); onDone() } else error = err
                     }

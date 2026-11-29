@@ -239,6 +239,9 @@ fun GiveawayCard(l: Listing, onClick: () -> Unit) {
                 l.myRequestStatus?.let { Badge(if (it == "pending") "REQUESTED" else it.uppercase()) }
             }
         }
+        l.photoFullUrl?.let { url ->
+            coil.compose.AsyncImage(url, contentDescription = "Photo of ${l.title}", modifier = Modifier.width(92.dp).fillMaxHeight(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
     }
 }
 
@@ -260,6 +263,13 @@ private fun ListingSheet(l: Listing, cvm: CommunityViewModel, onDismiss: () -> U
     val busy = l.id in cvm.busy
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.paper) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            l.photoFullUrl?.let { url ->
+                coil.compose.AsyncImage(
+                    url, contentDescription = "Photo of ${l.title}",
+                    modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(18.dp)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                )
+            }
             EyebrowText("${l.distanceLabel ?: ""} · pick up by ${deadlineLabel(l.pickupDeadline)}", color = c.accent)
             Text(l.title, style = MaterialTheme.typography.headlineMedium)
             Text(
@@ -335,6 +345,10 @@ private fun DonorListingCard(l: Listing, cvm: CommunityViewModel) {
     val busy = l.id in cvm.busy
     PulseCard(padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            l.photoFullUrl?.let { url ->
+                coil.compose.AsyncImage(url, contentDescription = "Photo of ${l.title}", modifier = Modifier.width(56.dp).height(56.dp).clip(RoundedCornerShape(12.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(l.title, style = MaterialTheme.typography.titleMedium)
                 Text("${l.quantityText.ifBlank { "1" }} · ${if (l.claimMode == ClaimMode.DIRECT) "first come" else "you pick"} · by ${deadlineLabel(l.pickupDeadline)}",

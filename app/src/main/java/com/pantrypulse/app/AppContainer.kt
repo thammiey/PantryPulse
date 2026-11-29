@@ -24,6 +24,7 @@ class AppContainer(
     val location: LocationProvider = DeviceLocationProvider(),
 ) {
     val session = SessionStore(context)
+    val reminders = com.pantrypulse.app.data.repo.ReminderStore(context)
     val households = HouseholdRepository(db, session)
     val auth = AuthRepository(db, session, households)
     val pantry = PantryRepository(db)

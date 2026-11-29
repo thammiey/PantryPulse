@@ -13,21 +13,38 @@ import java.io.IOException
  * medicines it doesn't know are looked up in the US FDA drug-label database (openFDA, free, no key).
  */
 class ProductUseClient {
-    suspend fun find(name: String, brand: String?, kind: ItemKind): ProductUse? = when (kind) {
-        ItemKind.FOOD -> null
-        ItemKind.COSMETICS -> UseGuide.cosmetic(name) ?: brand?.let { UseGuide.cosmetic("$name $it") }
-        // Built-in list first (instant, offline), then a Google Gemini summary via our server, then the FDA label database.
-        ItemKind.MEDICINE -> UseGuide.medicine(name) ?: brand?.let { UseGuide.medicine(it) }
-            ?: fromAi(UseGuide.cleanName(name).ifBlank { name }, brand)
-            ?: fromFda(UseGuide.cleanName(name).ifBlank { name })
+    /** Why the last AI request didn't produce a summary, in plain words (null if it did or wasn't tried). */
+    @Volatile var lastAiNote: String? = null
+        private set
+
+    /** Built-in guidance first (instant, offline), then a Google Gemini summary via our server, then (medicines) the FDA label database. */
+    suspend fun find(name: String, brand: String?, kind: ItemKind): ProductUse? {
+        lastAiNote = null
+        return when (kind) {
+            ItemKind.MEDICINE -> UseGuide.medicine(name) ?: brand?.let { UseGuide.medicine(it) }
+                ?: fromAi(UseGuide.cleanName(name).ifBlank { name }, brand, "medicine")
+                ?: fromFda(UseGuide.cleanName(name).ifBlank { name })
+            ItemKind.COSMETICS -> UseGuide.cosmetic(name) ?: brand?.let { UseGuide.cosmetic("$name $it") }
+                ?: fromAi(name, brand, "cosmetic")
+            ItemKind.FOOD -> fromAi(name, brand, "other")
+        }
     }
 
-    private suspend fun fromAi(name: String, brand: String?): ProductUse? = try {
-        val body = JSONObject().put("name", name).apply { brand?.let { put("brand", it) } }
-        parseAi(Http.postJson(BuildConfig.COMMUNITY_API_URL.trimEnd('/') + "/ai/medicine", body.toString()))
+    private suspend fun fromAi(name: String, brand: String?, kind: String): ProductUse? = try {
+        val body = JSONObject().put("name", name).put("kind", kind).apply { brand?.let { put("brand", it) } }
+        parseAi(Http.postJson(BuildConfig.COMMUNITY_API_URL.trimEnd('/') + "/ai/product", body.toString()))
+            .also { if (it == null) lastAiNote = "The AI wasn't sure what this product is." }
     } catch (e: IOException) {
-        null // server not set up, rate limited or offline: fall back to the FDA lookup
+        val m = e.message.orEmpty()
+        lastAiNote = when {
+            "HTTP 503" in m -> "AI summaries aren't switched on for the server yet (it needs a GEMINI_API_KEY)."
+            "HTTP 429" in m -> "The AI is busy right now. Try again in a little while."
+            "HTTP 404" in m -> "The server doesn't have the AI feature yet. It needs the latest backend deployed."
+            else -> "Couldn't reach the AI service. Check your connection."
+        }
+        null
     } catch (e: JSONException) {
+        lastAiNote = "The AI answer couldn't be read."
         null
     }
 

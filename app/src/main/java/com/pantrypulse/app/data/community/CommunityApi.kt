@@ -26,6 +26,8 @@ interface CommunityApi {
     suspend fun updateAlerts(token: String, radiusKm: Double, lat: Double?, lon: Double?): CommunityUser
     suspend fun createListing(token: String, listing: NewListing): Listing
     suspend fun createBatch(token: String, listings: List<NewListing>): List<Listing>
+    /** Attaches a JPEG photo of the item to one of your giveaways. */
+    suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing
     suspend fun nearby(token: String, lat: Double, lon: Double, radiusKm: Double, sortByUrgency: Boolean): List<Listing>
     suspend fun listing(token: String, id: String): Listing
     suspend fun myListings(token: String): List<Listing>
@@ -107,6 +109,11 @@ class HttpCommunityApi(private val baseUrl: String = BuildConfig.COMMUNITY_API_U
 
     override suspend fun createListing(token: String, listing: NewListing) =
         CommunityJson.listing(call("POST", "/listings", token, listing.toJson()).getJSONObject("listing"))
+
+    override suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing {
+        val body = JSONObject().put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+        return CommunityJson.listing(call("POST", "/listings/$listingId/photo", token, body).getJSONObject("listing"))
+    }
 
     override suspend fun createBatch(token: String, listings: List<NewListing>): List<Listing> {
         val items = JSONArray().apply { listings.forEach { put(it.toJson()) } }
