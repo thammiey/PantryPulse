@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -86,9 +87,11 @@ fun EditorScreen(
     vm: EditorViewModel,
     scannedBarcode: String?,
     scannedExpiry: Long?,
+    scannedName: String?,
     onConsumeScan: () -> Unit,
     onScanBarcode: () -> Unit,
     onScanExpiry: () -> Unit,
+    onScanName: () -> Unit,
     onClose: () -> Unit,
 ) {
     val c = PulseTheme.colors
@@ -98,10 +101,11 @@ fun EditorScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var newLocation by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(scannedBarcode, scannedExpiry) {
+    LaunchedEffect(scannedBarcode, scannedExpiry, scannedName) {
         if (scannedBarcode != null) vm.onBarcode(scannedBarcode)
         if (scannedExpiry != null) vm.expiry = LocalDate.ofEpochDay(scannedExpiry)
-        if (scannedBarcode != null || scannedExpiry != null) onConsumeScan()
+        if (scannedName != null) vm.name = scannedName
+        if (scannedBarcode != null || scannedExpiry != null || scannedName != null) onConsumeScan()
     }
 
     Scaffold(
@@ -160,6 +164,8 @@ fun EditorScreen(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 )
+                Spacer(Modifier.width(10.dp))
+                RoundButton(Icons.Outlined.TextFields, "Scan the name from the pack", onScanName, filled = true)
             }
             PulseTextField(
                 vm.brand, { vm.brand = it }, "Brand (optional)",

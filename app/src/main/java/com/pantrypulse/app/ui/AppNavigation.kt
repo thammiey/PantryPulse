@@ -90,6 +90,7 @@ import com.pantrypulse.app.ui.screens.RescueViewModel
 import com.pantrypulse.app.ui.screens.ShoppingScreen
 import com.pantrypulse.app.ui.scan.BarcodeScanScreen
 import com.pantrypulse.app.ui.scan.ExpiryScanScreen
+import com.pantrypulse.app.ui.scan.NameScanScreen
 import com.pantrypulse.app.ui.scan.ReceiptScanScreen
 import com.pantrypulse.app.ui.theme.PulseTheme
 
@@ -101,6 +102,7 @@ object Routes {
     const val EDITOR = "editor?id={id}&barcode={barcode}"
     const val SCAN_BARCODE = "scan/barcode?mode={mode}"
     const val SCAN_EXPIRY = "scan/expiry"
+    const val SCAN_NAME = "scan/name"
     const val SCAN_RECEIPT = "scan/receipt"
     const val RECIPE = "recipe/{id}"
     const val RESCUE = "rescue?productId={productId}"
@@ -319,11 +321,13 @@ private fun AppNavHost(
             }
             val scannedBarcode by handle.getStateFlow<String?>("barcode", null).collectAsState()
             val scannedExpiry by handle.getStateFlow<Long?>("expiry", null).collectAsState()
+            val scannedName by handle.getStateFlow<String?>("name", null).collectAsState()
             EditorScreen(
-                vm, evm, scannedBarcode, scannedExpiry,
-                onConsumeScan = { handle["barcode"] = null; handle["expiry"] = null },
+                vm, evm, scannedBarcode, scannedExpiry, scannedName,
+                onConsumeScan = { handle["barcode"] = null; handle["expiry"] = null; handle["name"] = null },
                 onScanBarcode = { nav.navigate("scan/barcode?mode=result") },
                 onScanExpiry = { nav.navigate(Routes.SCAN_EXPIRY) },
+                onScanName = { nav.navigate(Routes.SCAN_NAME) },
                 onClose = { nav.popBackStack() },
             )
         }
@@ -345,6 +349,15 @@ private fun AppNavHost(
             ExpiryScanScreen(
                 onResult = { date ->
                     nav.previousBackStackEntry?.savedStateHandle?.set("expiry", date.toEpochDay())
+                    nav.popBackStack()
+                },
+                onClose = { nav.popBackStack() },
+            )
+        }
+        composable(Routes.SCAN_NAME) {
+            NameScanScreen(
+                onResult = { name ->
+                    nav.previousBackStackEntry?.savedStateHandle?.set("name", name)
                     nav.popBackStack()
                 },
                 onClose = { nav.popBackStack() },
