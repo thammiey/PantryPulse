@@ -9,6 +9,11 @@ object ImpactReport {
     private fun money(i: Impact, v: Int) = i.currency + "%,d".format(Locale.US, v)
     private fun kg(v: Double) = if (v >= 10) "%.0f".format(Locale.US, v) else "%.1f".format(Locale.US, v)
 
+    private val goalsKg = listOf(10, 25, 50, 100, 250, 500, 1000, 2500, 5000)
+
+    /** The next round-number target above [kg], for the progress bar (10, 25, 50, 100 kg ...). */
+    fun nextGoalKg(kg: Double): Int = goalsKg.firstOrNull { it > kg } ?: ((kg / 5000).toInt() + 1) * 5000
+
     /** "up 50% (from 2)", "down 20% (from 5)", "same as before", or a note when there is nothing to compare with. */
     fun trend(current: Int, previous: Int): String = when {
         previous == 0 && current == 0 -> "no rescues yet"

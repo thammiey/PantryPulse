@@ -88,6 +88,7 @@ fun HomeScreen(
     onRecipesFor: (String) -> Unit,
     onAdd: () -> Unit,
     onGiveAway: (Long) -> Unit,
+    impactBar: @Composable () -> Unit = {},
 ) {
     val c = PulseTheme.colors
     val products by vm.products.collectAsState()
@@ -149,6 +150,7 @@ fun HomeScreen(
                 InitialsAvatar(user?.displayName ?: "", onClick = onProfile)
             }
         }
+        item { impactBar() }
         item {
             Column(Modifier.padding(top = 18.dp, bottom = 4.dp)) {
                 BoxedNumberHeadline(headline.count, headline.text)

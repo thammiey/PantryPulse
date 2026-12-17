@@ -72,6 +72,7 @@ import com.pantrypulse.app.notifications.ExpiryNotifier
 import kotlinx.coroutines.launch
 import com.pantrypulse.app.ui.community.CommunityProfileCard
 import com.pantrypulse.app.ui.community.CommunityViewModel
+import com.pantrypulse.app.ui.community.ImpactBar
 import com.pantrypulse.app.ui.community.ImpactScreen
 import com.pantrypulse.app.data.community.ListingStatus
 import com.pantrypulse.app.ui.community.GiveAwayFormScreen
@@ -268,6 +269,10 @@ private fun AppNavHost(
                 onRecipesFor = { nav.navigate(Routes.recipes(it)) { launchSingleTop = true } },
                 onAdd = onAdd,
                 onGiveAway = { nav.navigate(Routes.giveAway(it)) },
+                impactBar = {
+                    val cvm = appViewModel(owner = activityOwner) { CommunityViewModel(it) }
+                    ImpactBar(cvm, onClick = { nav.navigate(Routes.IMPACT) })
+                },
             )
         }
         composable(Routes.GIVEAWAYS) {

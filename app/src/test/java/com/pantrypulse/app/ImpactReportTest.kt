@@ -18,6 +18,14 @@ class ImpactReportTest {
         assertEquals("same as the 30 days before (2)", ImpactReport.trend(2, 2))
     }
 
+    @Test fun progressGoalsAreRoundNumbersAboveWhatIsRescued() {
+        assertEquals(10, ImpactReport.nextGoalKg(0.0))
+        assertEquals(10, ImpactReport.nextGoalKg(9.9))
+        assertEquals(25, ImpactReport.nextGoalKg(10.0))
+        assertEquals(100, ImpactReport.nextGoalKg(87.5))
+        assertEquals(10000, ImpactReport.nextGoalKg(5000.0))
+    }
+
     @Test fun summaryHasTheNumbersAndTheAssumptions() {
         val i = Impact(b(12, 9.6), 20, 4, 7, 80, null, b(8, 6.0), b(4, 3.6), emptyList(), b(0, 0.0), b(0, 0.0), 0.4, 0L, peopleFedDay = 8, valuePerKg = 100.0)
         val text = ImpactReport.summary(i, now = 0L)

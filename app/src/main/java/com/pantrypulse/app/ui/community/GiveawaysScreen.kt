@@ -141,6 +141,7 @@ fun GiveawaysScreen(
                 "Give away food you won't use and pick up free food nearby. Exact addresses are only shared once a claim is confirmed.",
                 style = MaterialTheme.typography.bodyMedium, color = c.muted,
             )
+            ImpactBar(cvm, onOpenImpact)
         }
         if (!state.connected) {
             item { ConnectCard(vm, cvm) }
