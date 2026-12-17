@@ -27,6 +27,11 @@ Secrets are never stored in the repository. Add them in **Vercel → pantrypulse
 | `ADMIN_KEY` | Any long random password of your choice; you type it on the `/admin` page. |
 | `GEMINI_API_KEY` | *(optional)* Free key from aistudio.google.com/apikey. Enables the AI product descriptions (`POST /ai/product`, and the original `POST /ai/medicine`). Without it the app falls back to the FDA label lookup. Keep it only here, never in the app. |
 | `GEMINI_MODEL` | *(optional)* Gemini model name; defaults to `gemini-3.5-flash`. Change it if Google retires that name. |
+| `BREVO_API_KEY` | *(optional)* Turns on **email verification at sign-up**. Create a free account at brevo.com, then SMTP & API → API keys → generate a key. |
+| `MAIL_FROM` | *(optional, needed with the key above)* The sender address, e.g. your Gmail. In Brevo go to Senders, domains & dedicated IPs → Senders → add it and confirm the email Brevo sends you. |
+| `MAIL_FROM_NAME` | *(optional)* Sender name shown in the inbox. Defaults to `PantryPulse`. |
+| `FOOD_VALUE_PER_KG` | *(optional)* Average value of a kilogram of food, used for the "estimated value" on the impact dashboard. Defaults to `100`. Replace it with a figure from your own local price survey. |
+| `CURRENCY_SYMBOL` | *(optional)* Currency shown with that value. Defaults to `₹`. |
 
 ## How claiming stays fair
 
@@ -70,3 +75,16 @@ npm install
 npm test                                   # API tests incl. 30 simultaneous claims → exactly one winner
 TURSO_DATABASE_URL=file:local.db npm run dev   # local server on http://localhost:8787
 ```
+
+
+## Email verification
+
+With `BREVO_API_KEY` and `MAIL_FROM` set, creating an account needs a 6-digit code emailed to the address (valid 10 minutes, 5 tries, one email a minute, 5 an hour per address). Without them verification is off and sign-up works as before.
+
+| Endpoint | What it does |
+|----------|--------------|
+| `POST /auth/email/send` `{email}` | Emails a new code. `503 email_unavailable` if the server has no mail settings. |
+| `POST /auth/email/verify` `{email, code}` | Checks the code. After success the address can create an account for one hour. |
+| `POST /auth/register` | Refuses with `403 email_not_verified` until the address was verified. |
+
+The code is stored only as a hash. Accounts that already existed are unaffected.

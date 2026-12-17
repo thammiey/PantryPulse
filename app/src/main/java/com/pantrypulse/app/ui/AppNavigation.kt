@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.VolunteerActivism
@@ -71,6 +72,7 @@ import com.pantrypulse.app.notifications.ExpiryNotifier
 import kotlinx.coroutines.launch
 import com.pantrypulse.app.ui.community.CommunityProfileCard
 import com.pantrypulse.app.ui.community.CommunityViewModel
+import com.pantrypulse.app.ui.community.ImpactScreen
 import com.pantrypulse.app.data.community.ListingStatus
 import com.pantrypulse.app.ui.community.GiveAwayFormScreen
 import com.pantrypulse.app.ui.community.GiveawaysScreen
@@ -102,6 +104,7 @@ object Routes {
     const val EDITOR = "editor?id={id}&barcode={barcode}"
     const val SCAN_BARCODE = "scan/barcode?mode={mode}"
     const val SCAN_EXPIRY = "scan/expiry"
+    const val IMPACT = "impact"
     const val SCAN_NAME = "scan/name"
     const val SCAN_RECEIPT = "scan/receipt"
     const val RECIPE = "recipe/{id}"
@@ -225,6 +228,7 @@ private fun MainShell(vm: MainViewModel) {
                         giveawayVm.setUrgency(false) // closest first
                         nav.navigate(Routes.GIVEAWAYS) { popUpTo(Routes.HOME) { saveState = true }; launchSingleTop = true; restoreState = true }
                     })
+                    add(QuickAction(Icons.Outlined.Insights, "Community impact") { nav.navigate(Routes.IMPACT) })
                     add(QuickAction(Icons.Outlined.QrCodeScanner, "Scan barcode or QR") { nav.navigate("scan/barcode?mode=new") })
                     add(QuickAction(Icons.Outlined.DocumentScanner, "Scan a receipt") { nav.navigate(Routes.SCAN_RECEIPT) })
                     add(QuickAction(Icons.Outlined.Edit, "Type it in") { nav.navigate(Routes.editor()) })
@@ -268,7 +272,7 @@ private fun AppNavHost(
         }
         composable(Routes.GIVEAWAYS) {
             val cvm = appViewModel(owner = activityOwner) { CommunityViewModel(it) }
-            GiveawaysScreen(vm, cvm, padding, onNewGiveaway = { nav.navigate(Routes.giveAway(null)) }, onShopPost = { nav.navigate(Routes.SHOP_POST) })
+            GiveawaysScreen(vm, cvm, padding, onNewGiveaway = { nav.navigate(Routes.giveAway(null)) }, onShopPost = { nav.navigate(Routes.SHOP_POST) }, onOpenImpact = { nav.navigate(Routes.IMPACT) })
         }
         composable(Routes.GIVE_AWAY, arguments = listOf(navArgument("productId") { type = NavType.LongType; defaultValue = -1L })) { entry ->
             val cvm = appViewModel(owner = activityOwner) { CommunityViewModel(it) }
@@ -282,6 +286,10 @@ private fun AppNavHost(
                 // Not linked to the community yet: show the connect card first.
                 GiveawaysScreen(vm, cvm, padding, onNewGiveaway = {}, onShopPost = {})
             }
+        }
+        composable(Routes.IMPACT) {
+            val cvm = appViewModel(owner = activityOwner) { CommunityViewModel(it) }
+            ImpactScreen(cvm, padding, onBack = { nav.popBackStack() })
         }
         composable(Routes.SHOP_POST) {
             val cvm = appViewModel(owner = activityOwner) { CommunityViewModel(it) }

@@ -34,6 +34,11 @@ class AuthRepository(
         user
     }
 
+    /** Fails fast if this phone already has a profile with the email, so we don't send a code for nothing. */
+    suspend fun ensureEmailFree(email: String) = withContext(Dispatchers.IO) {
+        if (db.userDao().findByEmail(email.trim().lowercase()) != null) throw AuthException("An account with this email already exists.")
+    }
+
     /** Creates a profile without signing in (used to add family members or colleagues). */
     suspend fun createProfile(name: String, email: String, password: String): UserEntity = withContext(Dispatchers.IO) {
         validate(name, email, password)

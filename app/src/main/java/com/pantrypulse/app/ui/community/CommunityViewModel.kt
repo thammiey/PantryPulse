@@ -10,6 +10,7 @@ import com.pantrypulse.app.AppContainer
 import com.pantrypulse.app.data.community.CommunityException
 import com.pantrypulse.app.data.community.CommunityState
 import com.pantrypulse.app.data.community.DonorStats
+import com.pantrypulse.app.data.community.Impact
 import com.pantrypulse.app.data.community.LatLon
 import com.pantrypulse.app.data.community.Listing
 import com.pantrypulse.app.data.community.NewListing
@@ -22,6 +23,11 @@ import kotlinx.coroutines.launch
 enum class GiveawayTab(val label: String) { NEARBY("Nearby"), GIVING("Giving"), GETTING("Getting") }
 
 class CommunityViewModel(val container: AppContainer) : ViewModel() {
+    companion object {
+        /** The server's message when an online account is created before the email was verified. */
+        const val EMAIL_NOT_VERIFIED = "Please verify your email address first"
+    }
+
     private val repo = container.community
 
     val state: StateFlow<CommunityState> = repo.state.stateIn(viewModelScope, SharingStarted.Eagerly, CommunityState(null, null, null))
@@ -52,6 +58,31 @@ class CommunityViewModel(val container: AppContainer) : ViewModel() {
     private fun friendly(e: Throwable) = when (e) {
         is CommunityException -> e.message ?: "Something went wrong"
         else -> e.message ?: "Something went wrong"
+    }
+
+    var impact by mutableStateOf<Impact?>(null)
+        private set
+    var impactLoading by mutableStateOf(false)
+        private set
+    var impactError by mutableStateOf<String?>(null)
+        private set
+
+    fun loadImpact() {
+        viewModelScope.launch {
+            impactLoading = true; impactError = null
+            runCatching { repo.impact() }
+                .onSuccess { impact = it }
+                .onFailure { impactError = if (state.value.connected) friendly(it) else "Join the community to see its impact." }
+            impactLoading = false
+        }
+    }
+
+    fun sendEmailCode(email: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch { onDone(runCatching { repo.sendEmailCode(email) }.exceptionOrNull()?.let(::friendly)) }
+    }
+
+    fun verifyEmailCode(email: String, code: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch { onDone(runCatching { repo.verifyEmailCode(email, code) }.exceptionOrNull()?.let(::friendly)) }
     }
 
     fun connect(email: String, password: String, name: String, shop: ShopProfile?, onDone: (String?) -> Unit) {

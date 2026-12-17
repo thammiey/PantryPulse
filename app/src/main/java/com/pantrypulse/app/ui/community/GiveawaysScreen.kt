@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.VolunteerActivism
@@ -100,6 +101,7 @@ fun GiveawaysScreen(
     contentPadding: PaddingValues,
     onNewGiveaway: () -> Unit,
     onShopPost: () -> Unit,
+    onOpenImpact: () -> Unit = {},
 ) {
     val c = PulseTheme.colors
     val context = LocalContext.current
@@ -132,6 +134,7 @@ fun GiveawaysScreen(
                     EyebrowText(if (state.isShop) "Shop · ${state.user?.shopName.orEmpty()}" else "Community")
                     Text("Giveaways", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 6.dp))
                 }
+                if (state.connected) RoundButton(Icons.Outlined.Insights, "Community impact", onOpenImpact)
                 if (state.connected) RoundButton(Icons.Outlined.Refresh, "Refresh giveaways", { cvm.refreshAll() })
             }
             Text(
@@ -445,17 +448,48 @@ private fun ConnectCard(vm: MainViewModel, cvm: CommunityViewModel) {
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var needCode by remember { mutableStateOf(false) }
+    var code by remember { mutableStateOf("") }
+    fun connect() {
+        val u = user ?: return
+        busy = true; error = null
+        cvm.connect(u.email, password, u.displayName, null) { err ->
+            busy = false
+            if (err == CommunityViewModel.EMAIL_NOT_VERIFIED) {
+                // First time online with this email: prove it by entering the code we email.
+                busy = true
+                cvm.sendEmailCode(u.email) { sendErr -> busy = false; if (sendErr == null) { needCode = true; code = "" } else error = sendErr }
+            } else {
+                error = err
+                if (err == null) vm.message("Connected — welcome to the community!")
+            }
+        }
+    }
     PulseCard {
         Text("Join the community", style = MaterialTheme.typography.titleLarge)
+        if (needCode) {
+            Text("We emailed a 6-digit code to ${user?.email.orEmpty()}. Enter it to prove the address is yours. Check your spam folder too.",
+                style = MaterialTheme.typography.bodyMedium, color = c.muted)
+            PulseTextField(code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code",
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            PrimaryButton(if (busy) "Checking…" else "Verify and connect", {
+                val u = user ?: return@PrimaryButton
+                busy = true; error = null
+                cvm.verifyEmailCode(u.email, code) { err -> busy = false; if (err == null) connect() else error = err }
+            }, Modifier.fillMaxWidth(), accent = true, enabled = !busy && code.length == 6)
+            TextButton(onClick = {
+                val u = user ?: return@TextButton
+                error = null
+                cvm.sendEmailCode(u.email) { err -> error = err ?: "A new code is on its way." }
+            }, enabled = !busy) { Text("Resend code", color = c.accent) }
+            return@PulseCard
+        }
         Text("Giveaways go through PantryPulse's online service so nearby people can see them. Confirm your password to connect ${user?.email.orEmpty()}.",
             style = MaterialTheme.typography.bodyMedium, color = c.muted)
         PulseTextField(password, { password = it }, "Your PantryPulse password",
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        PrimaryButton(if (busy) "Connecting…" else "Connect", {
-            val u = user ?: return@PrimaryButton
-            busy = true; error = null
-            cvm.connect(u.email, password, u.displayName, null) { err -> busy = false; error = err; if (err == null) vm.message("Connected — welcome to the community!") }
-        }, Modifier.fillMaxWidth(), accent = true, enabled = !busy && password.length >= 6)
+        PrimaryButton(if (busy) "Connecting…" else "Connect", { connect() }, Modifier.fillMaxWidth(), accent = true, enabled = !busy && password.length >= 6)
     }
 }

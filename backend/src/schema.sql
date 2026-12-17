@@ -72,6 +72,18 @@ CREATE TABLE IF NOT EXISTS listing_photos (
   created_at INTEGER NOT NULL
 );
 
+-- Sign-up email codes: one row per address. The code itself is never stored, only its hash.
+CREATE TABLE IF NOT EXISTS email_codes (
+  email        TEXT PRIMARY KEY COLLATE NOCASE,
+  code_hash    TEXT,              -- NULL once used
+  expires_at   INTEGER NOT NULL,
+  attempts     INTEGER NOT NULL DEFAULT 0,
+  sent_at      INTEGER NOT NULL,
+  window_start INTEGER NOT NULL,  -- start of the current hour for the resend limit
+  sends        INTEGER NOT NULL DEFAULT 1,
+  verified_at  INTEGER            -- set when the right code was entered
+);
+
 -- Per-user activity feed that the app polls to show notifications.
 CREATE TABLE IF NOT EXISTS events (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

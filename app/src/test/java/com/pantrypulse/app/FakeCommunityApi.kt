@@ -9,6 +9,8 @@ import com.pantrypulse.app.data.community.CommunityEvent
 import com.pantrypulse.app.data.community.CommunityException
 import com.pantrypulse.app.data.community.CommunityUser
 import com.pantrypulse.app.data.community.DonorStats
+import com.pantrypulse.app.data.community.Impact
+import com.pantrypulse.app.data.community.ImpactBucket
 import com.pantrypulse.app.data.community.LatLon
 import com.pantrypulse.app.data.community.Listing
 import com.pantrypulse.app.data.community.ListingStatus
@@ -71,6 +73,17 @@ class FakeCommunityApi : CommunityApi {
         return fromDraft(listing).also { listings += it }
     }
     override suspend fun createBatch(token: String, listings: List<NewListing>) = listings.map { createListing(token, it) }
+    /** Set to switch email verification on in a test; null = the server doesn't use it. */
+    var emailCode: String? = null
+    var verifiedEmails = mutableSetOf<String>()
+    override suspend fun sendEmailCode(email: String): Boolean = emailCode != null
+    override suspend fun verifyEmailCode(email: String, code: String) {
+        if (code != emailCode) throw CommunityException(400, "wrong_code", "That code is not right")
+        verifiedEmails += email
+    }
+    override suspend fun impact(token: String) = Impact(
+        ImpactBucket(0, 0.0, 0), 0, 0, 0, null, null, ImpactBucket(0, 0.0, 0), ImpactBucket(0, 0.0, 0), emptyList(), ImpactBucket(0, 0.0, 0), ImpactBucket(0, 0.0, 0), 0.4, 0L,
+    )
     var photosUploaded = 0
     override suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing {
         photosUploaded++

@@ -49,6 +49,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.pantrypulse.app.data.community.ShopProfile
 import com.pantrypulse.app.data.db.UserEntity
+import com.pantrypulse.app.data.repo.AuthRepository
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import com.pantrypulse.app.ui.MainViewModel
@@ -79,6 +81,10 @@ fun AuthScreen(vm: MainViewModel) {
     var shopName by rememberSaveable { mutableStateOf("") }
     var shopAddress by rememberSaveable { mutableStateOf("") }
     var openingHours by rememberSaveable { mutableStateOf("") }
+    // Sign-up asks the person to prove they own the email: a 6-digit code is emailed, then typed in here.
+    var codeSent by rememberSaveable { mutableStateOf(false) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var info by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun submit() {
         if (busy) return
@@ -87,6 +93,20 @@ fun AuthScreen(vm: MainViewModel) {
         scope.launch(Dispatchers.Main) {
             try {
                 if (mode == 1 && isShop && shopName.isBlank()) throw IllegalArgumentException("Please enter your shop's name.")
+                if (mode == 1) {
+                    AuthRepository.validate(name, email, password) // fail fast, before any email is sent
+                    if (!codeSent) {
+                        vm.container.auth.ensureEmailFree(email)
+                        // false = this server doesn't use email verification, so carry on straight away.
+                        if (vm.container.community.sendEmailCode(email)) {
+                            codeSent = true; code = ""
+                            info = "We emailed a 6-digit code to ${email.lowercase()}. Enter it below to finish. Check your spam folder too."
+                            return@launch
+                        }
+                    } else {
+                        vm.container.community.verifyEmailCode(email, code)
+                    }
+                }
                 val user = if (mode == 1) vm.container.auth.signUp(name, email, password)
                 else vm.container.auth.signIn(email, password)
                 // Link the profile to the online community (giveaways). Works offline too:
@@ -128,7 +148,7 @@ fun AuthScreen(vm: MainViewModel) {
             }
         }
 
-        SegmentedPills(listOf("Sign in", "Create account"), mode, { mode = it; error = null })
+        SegmentedPills(listOf("Sign in", "Create account"), mode, { mode = it; error = null; codeSent = false })
 
         if (mode == 1) {
             PulseTextField(name, { name = it }, "Your name",
@@ -149,7 +169,7 @@ fun AuthScreen(vm: MainViewModel) {
                 PulseTextField(openingHours, { openingHours = it }, "Opening hours, e.g. 8am–9pm")
             }
         }
-        PulseTextField(email, { email = it.trim() }, "Email",
+        PulseTextField(email, { email = it.trim(); codeSent = false }, "Email",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
         PulseTextField(
             password, { password = it }, "Password",
@@ -163,13 +183,31 @@ fun AuthScreen(vm: MainViewModel) {
             },
             supportingText = if (mode == 1) "At least 6 characters" else null,
         )
+        if (mode == 1 && codeSent) {
+            info?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.ink) }
+            PulseTextField(
+                code, { code = it.filter(Char::isDigit).take(6) }, "6-digit code",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.testTag("email_code"),
+            )
+            Row {
+                TextButton(onClick = {
+                    scope.launch(Dispatchers.Main) {
+                        error = null
+                        try { vm.container.community.sendEmailCode(email); info = "A new code is on its way to ${email.lowercase()}." } catch (e: Exception) { error = e.message }
+                    }
+                }) { Text("Resend code", color = c.accent) }
+                TextButton(onClick = { codeSent = false; error = null }) { Text("Change email", color = c.muted) }
+            }
+        }
         if (error != null) {
             Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("auth_error"))
         }
         if (busy) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
         } else {
-            PrimaryButton(if (mode == 1) "Create account" else "Sign in", { submit() }, Modifier.fillMaxWidth(), accent = true)
+            PrimaryButton(if (mode == 1) (if (codeSent) "Verify and create account" else "Create account") else "Sign in", { submit() }, Modifier.fillMaxWidth(), accent = true, enabled = !(mode == 1 && codeSent && code.length != 6))
         }
         Text(
             "Your pantry is stored privately on this phone. Family, roommates or office colleagues can each have a profile here and share a household.",

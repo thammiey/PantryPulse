@@ -327,3 +327,66 @@ test('the donor can attach a photo, anyone can see it, and nobody else can uploa
   const feed = await call('GET', `/listings/nearby?lat=${HOME.lat}&lon=${HOME.lon}&radiusKm=5`, { token: other.token });
   assert.ok(feed.body.listings.find((l) => l.id === listing.id)?.photoUrl);
 });
+
+test('with email verification on, an account needs a verified code first', async () => {
+  const { setMailSenderForTests, resetMailForTests } = await import('../src/mail.js');
+  const saved = { k: process.env.BREVO_API_KEY, f: process.env.MAIL_FROM };
+  process.env.BREVO_API_KEY = 'test'; process.env.MAIL_FROM = 'sender@example.com';
+  const sent = [];
+  setMailSenderForTests(async (to, code) => { sent.push({ to, code }); });
+  try {
+    const email = `verify-${Math.random().toString(36).slice(2)}@gmail.com`;
+    const body = { email, password: 'secret12', name: 'Vera' };
+
+    let r = await call('POST', '/auth/register', { body });
+    assert.equal(r.status, 403);
+    assert.equal(r.body.error, 'email_not_verified');
+
+    r = await call('POST', '/auth/email/send', { body: { email } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, email);
+    assert.match(sent[0].code, /^\d{6}$/);
+
+    r = await call('POST', '/auth/email/send', { body: { email } });
+    assert.equal(r.status, 429); // one code a minute
+
+    const wrong = sent[0].code === '000000' ? '111111' : '000000';
+    r = await call('POST', '/auth/email/verify', { body: { email, code: wrong } });
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, 'wrong_code');
+
+    r = await call('POST', '/auth/email/verify', { body: { email, code: sent[0].code } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.verified, true);
+
+    r = await call('POST', '/auth/register', { body });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+
+    r = await call('POST', '/auth/email/verify', { body: { email, code: sent[0].code } }); // a code works once
+    assert.equal(r.status, 400);
+  } finally {
+    resetMailForTests();
+    if (saved.k === undefined) delete process.env.BREVO_API_KEY; else process.env.BREVO_API_KEY = saved.k;
+    if (saved.f === undefined) delete process.env.MAIL_FROM; else process.env.MAIL_FROM = saved.f;
+  }
+});
+
+test('five wrong guesses lock a code', async () => {
+  const { setMailSenderForTests, resetMailForTests } = await import('../src/mail.js');
+  process.env.BREVO_API_KEY = 'test'; process.env.MAIL_FROM = 'sender@example.com';
+  const sent = [];
+  setMailSenderForTests(async (to, code) => { sent.push(code); });
+  try {
+    const email = `lock-${Math.random().toString(36).slice(2)}@gmail.com`;
+    await call('POST', '/auth/email/send', { body: { email } });
+    const wrong = sent[0] === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) await call('POST', '/auth/email/verify', { body: { email, code: wrong } });
+    const r = await call('POST', '/auth/email/verify', { body: { email, code: sent[0] } });
+    assert.equal(r.status, 429);
+    assert.equal(r.body.error, 'too_many_attempts');
+  } finally {
+    resetMailForTests();
+    delete process.env.BREVO_API_KEY; delete process.env.MAIL_FROM;
+  }
+});

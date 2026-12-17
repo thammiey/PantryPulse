@@ -26,6 +26,12 @@ interface CommunityApi {
     suspend fun updateAlerts(token: String, radiusKm: Double, lat: Double?, lon: Double?): CommunityUser
     suspend fun createListing(token: String, listing: NewListing): Listing
     suspend fun createBatch(token: String, listings: List<NewListing>): List<Listing>
+    /** Emails a 6-digit code to [email]. Returns false when the server doesn't use email verification (nothing was sent). */
+    suspend fun sendEmailCode(email: String): Boolean
+    /** Community-wide impact (items rescued, estimated kg and meals, donors) plus your own giving and receiving. */
+    suspend fun impact(token: String): Impact
+    /** Checks the code from the email. Throws [CommunityException] with the server's message if it's wrong or expired. */
+    suspend fun verifyEmailCode(email: String, code: String)
     /** Attaches a JPEG photo of the item to one of your giveaways. */
     suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing
     suspend fun nearby(token: String, lat: Double, lon: Double, radiusKm: Double, sortByUrgency: Boolean): List<Listing>
@@ -109,6 +115,20 @@ class HttpCommunityApi(private val baseUrl: String = BuildConfig.COMMUNITY_API_U
 
     override suspend fun createListing(token: String, listing: NewListing) =
         CommunityJson.listing(call("POST", "/listings", token, listing.toJson()).getJSONObject("listing"))
+
+    override suspend fun impact(token: String): Impact = CommunityJson.impact(call("GET", "/impact", token))
+
+    override suspend fun sendEmailCode(email: String): Boolean = try {
+        call("POST", "/auth/email/send", null, JSONObject().put("email", email))
+        true
+    } catch (e: CommunityException) {
+        // 503: the server has no mail settings. 404: an older server. Either way there is nothing to verify against.
+        if (e.code == "email_unavailable" || e.status == 404) false else throw e
+    }
+
+    override suspend fun verifyEmailCode(email: String, code: String) {
+        call("POST", "/auth/email/verify", null, JSONObject().put("email", email).put("code", code))
+    }
 
     override suspend fun uploadPhoto(token: String, listingId: String, jpeg: ByteArray): Listing {
         val body = JSONObject().put("image", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))

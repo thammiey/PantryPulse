@@ -5,10 +5,12 @@
 // executes writes one at a time, so two people tapping "Claim" at the same instant
 // cannot both succeed: exactly one UPDATE matches the row, the other affects 0 rows.
 
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { db, ensureSchema } from './db.js';
 import { adminPage } from './admin.js';
 import { AiError, productInfo } from './ai.js';
+import { MailError, allowSend, mailConfigured, sendVerificationEmail } from './mail.js';
+import { summarize } from './impact.js';
 
 // ---------------------------------------------------------------------------------
 // Small helpers
@@ -154,12 +156,85 @@ function validateAccount(body, { partial = false } = {}) {
   return out;
 }
 
+// ---------------------------------------------------------------------------------
+// Email verification: a 6-digit code proves the person can read the inbox they signed up with.
+// Active only when the server has mail settings (BREVO_API_KEY + MAIL_FROM).
+// ---------------------------------------------------------------------------------
+
+const CODE_TTL_MS = 10 * 60 * 1000;
+const RESEND_GAP_MS = 60 * 1000;
+const MAX_CODES_PER_HOUR = 5;
+const MAX_CODE_ATTEMPTS = 5;
+const VERIFIED_VALID_MS = 60 * 60 * 1000; // after verifying, the account must be created within the hour
+const EMAIL_NOT_VERIFIED = 'Please verify your email address first';
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
+const codeHash = (email, code) => createHash('sha256').update(`pantrypulse:${email}:${code}`).digest('hex');
+
+function emailFrom(body) {
+  const email = str(body?.email, 'email', { max: 120, required: true }).toLowerCase();
+  if (!EMAIL_RE.test(email)) throw bad('invalid_email', 'Please enter a valid email address');
+  return email;
+}
+
+async function sendEmailCode(body, ip) {
+  if (!mailConfigured()) throw new HttpError(503, 'email_unavailable', 'Email verification is not set up on this server');
+  const email = emailFrom(body);
+  if (!allowSend(ip)) throw new HttpError(429, 'rate_limited', 'Too many requests, please try again later');
+  const now = clock();
+  const row = (await db().execute({ sql: 'SELECT sent_at, window_start, sends FROM email_codes WHERE email = ?', args: [email] })).rows[0];
+  if (row && now - row.sent_at < RESEND_GAP_MS) throw new HttpError(429, 'too_soon', 'Please wait a minute before asking for another code');
+  const sameHour = row && now - row.window_start < 3_600_000;
+  const sends = sameHour ? row.sends + 1 : 1;
+  if (sends > MAX_CODES_PER_HOUR) throw new HttpError(429, 'too_many_codes', 'Too many codes requested. Try again in an hour');
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  await db().execute({
+    sql: `INSERT INTO email_codes (email, code_hash, expires_at, attempts, sent_at, window_start, sends, verified_at)
+          VALUES (?, ?, ?, 0, ?, ?, ?, NULL)
+          ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0,
+            sent_at = excluded.sent_at, window_start = excluded.window_start, sends = excluded.sends, verified_at = NULL`,
+    args: [email, codeHash(email, code), now + CODE_TTL_MS, now, sameHour ? row.window_start : now, sends],
+  });
+  try {
+    await sendVerificationEmail(email, code);
+  } catch (e) {
+    if (e instanceof MailError) throw new HttpError(e.status, e.code, e.message);
+    throw e;
+  }
+  return { sent: true, expiresInSec: CODE_TTL_MS / 1000 };
+}
+
+async function verifyEmailCode(body) {
+  const email = emailFrom(body);
+  const code = String(body?.code ?? '').trim();
+  if (!/^\d{6}$/.test(code)) throw bad('invalid_code', 'Enter the 6-digit code from the email');
+  const row = (await db().execute({ sql: 'SELECT code_hash, expires_at FROM email_codes WHERE email = ?', args: [email] })).rows[0];
+  if (!row || !row.code_hash) throw new HttpError(400, 'no_code', 'Request a new code first');
+  if (clock() > row.expires_at) throw new HttpError(400, 'code_expired', 'That code has expired. Request a new one');
+  // Count the try first (and refuse once the limit is used) so parallel guesses can't beat the limit.
+  const counted = await db().execute({ sql: 'UPDATE email_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ?', args: [email, MAX_CODE_ATTEMPTS] });
+  if (counted.rowsAffected !== 1) throw new HttpError(429, 'too_many_attempts', 'Too many wrong tries. Request a new code');
+  const ok = timingSafeEqual(Buffer.from(codeHash(email, code), 'hex'), Buffer.from(row.code_hash, 'hex'));
+  if (!ok) throw new HttpError(400, 'wrong_code', 'That code is not right');
+  await db().execute({ sql: 'UPDATE email_codes SET verified_at = ?, code_hash = NULL WHERE email = ?', args: [clock(), email] });
+  return { verified: true, email };
+}
+
+async function requireVerifiedEmail(email) {
+  if (!mailConfigured()) return; // verification not switched on for this server
+  const row = (await db().execute({ sql: 'SELECT verified_at FROM email_codes WHERE email = ?', args: [email] })).rows[0];
+  if (!row || row.verified_at == null || clock() - row.verified_at > VERIFIED_VALID_MS) {
+    throw new HttpError(403, 'email_not_verified', EMAIL_NOT_VERIFIED);
+  }
+}
+
 async function register(body) {
   const email = str(body.email, 'email', { max: 120, required: true }).toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) throw bad('invalid_email', 'Please enter a valid email address');
   const password = String(body.password ?? '');
   if (password.length < 6) throw bad('weak_password', 'Password must be at least 6 characters');
   const fields = validateAccount(body);
+  await requireVerifiedEmail(email);
   const id = randomUUID();
   try {
     await db().execute({
@@ -837,6 +912,9 @@ route('GET', '/health', false, async () => {
 });
 route('POST', '/auth/register', false, (c) => register(c.body));
 route('POST', '/auth/login', false, (c) => login(c.body));
+const callerIp = (c) => String(c.req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() || c.req.socket?.remoteAddress || 'unknown';
+route('POST', '/auth/email/send', false, (c) => sendEmailCode(c.body, callerIp(c)));
+route('POST', '/auth/email/verify', false, (c) => verifyEmailCode(c.body));
 route('POST', '/auth/connect', false, (c) => connect(c.body));
 route('POST', '/auth/logout', true, async (c) => {
   const token = /^Bearer\s+(.+)$/i.exec(c.req.headers.authorization)[1];
@@ -847,6 +925,16 @@ route('GET', '/me', true, (c) => ({ user: userView(c.user) }));
 route('PATCH', '/me', true, (c) => updateMe(c.user, c.body));
 route('GET', '/me/stats', true, (c) => myStats(c.user));
 route('GET', '/events', true, (c) => events(c.user, c.query));
+route('GET', '/impact', true, async (c) => {
+  const rs = await db().execute(
+    'SELECT donor_id, claimed_by_user_id, status, quantity_text, created_at, picked_up_at FROM listings ORDER BY created_at DESC LIMIT 5000',
+  );
+  return summarize(rs.rows, {
+    userId: c.user.id,
+    valuePerKg: Number(process.env.FOOD_VALUE_PER_KG) > 0 ? Number(process.env.FOOD_VALUE_PER_KG) : undefined,
+    currency: process.env.CURRENCY_SYMBOL || undefined,
+  });
+});
 route('POST', '/listings', true, (c) => createListing(c.user, c.body));
 route('POST', '/listings/batch', true, (c) => createBatch(c.user, c.body));
 route('GET', '/listings/nearby', true, (c) => nearby(c.user, c.query));

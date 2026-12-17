@@ -102,7 +102,61 @@ data class NewListing(
 }
 
 /** Parses the backend's JSON. Kept separate so it can be unit tested against real responses. */
+/** Items, estimated kilograms and meals for one slice of time or one person. */
+/** [value] is the estimated shop price of the food, in the server's currency. */
+data class ImpactBucket(val items: Int, val kg: Double, val meals: Int, val value: Int = 0)
+data class ImpactWeek(val weekStart: Long, val items: Int, val kg: Double)
+
+/** Community impact numbers from the server (weights are estimates, see [mealKg]). */
+data class Impact(
+    val rescued: ImpactBucket,
+    val posted: Int,
+    val activeDonors: Int,
+    val totalDonors: Int,
+    val rescueRate: Int?,
+    val firstRescueAt: Long?,
+    val last30: ImpactBucket,
+    val previous30: ImpactBucket,
+    val weekly: List<ImpactWeek>,
+    val given: ImpactBucket,
+    val received: ImpactBucket,
+    val mealKg: Double,
+    val generatedAt: Long,
+    /** People who could be fed for a whole day by the food rescued ([mealsPerPersonDay] meals each). */
+    val peopleFedDay: Int = 0,
+    val valuePerKg: Double = 0.0,
+    val currency: String = "₹",
+    val mealsPerPersonDay: Int = 3,
+)
+
 object CommunityJson {
+    private fun bucket(o: JSONObject?) = ImpactBucket(o?.optInt("items") ?: 0, o?.optDouble("kg") ?: 0.0, o?.optInt("meals") ?: 0, o?.optInt("value") ?: 0)
+
+    fun impact(o: JSONObject): Impact {
+        val t = o.getJSONObject("totals")
+        val weeks = o.optJSONArray("weekly")
+        val mine = o.optJSONObject("mine")
+        return Impact(
+            rescued = bucket(t),
+            posted = t.optInt("posted"),
+            activeDonors = t.optInt("activeDonors"),
+            totalDonors = t.optInt("totalDonors"),
+            rescueRate = if (t.isNull("rescueRate") || !t.has("rescueRate")) null else t.optInt("rescueRate"),
+            firstRescueAt = if (t.isNull("firstRescueAt") || !t.has("firstRescueAt")) null else t.optLong("firstRescueAt"),
+            last30 = bucket(o.optJSONObject("last30")),
+            previous30 = bucket(o.optJSONObject("previous30")),
+            weekly = (0 until (weeks?.length() ?: 0)).map { i -> weeks!!.getJSONObject(i).let { ImpactWeek(it.optLong("weekStart"), it.optInt("items"), it.optDouble("kg")) } },
+            given = bucket(mine?.optJSONObject("given")),
+            received = bucket(mine?.optJSONObject("received")),
+            mealKg = o.optJSONObject("assumptions")?.optDouble("mealKg") ?: 0.4,
+            generatedAt = o.optLong("generatedAt"),
+            peopleFedDay = t.optInt("peopleFedDay"),
+            valuePerKg = o.optJSONObject("assumptions")?.optDouble("valuePerKg") ?: 0.0,
+            currency = o.optJSONObject("assumptions")?.optString("currency")?.takeIf { it.isNotBlank() } ?: "₹",
+            mealsPerPersonDay = o.optJSONObject("assumptions")?.optInt("mealsPerPersonDay", 3) ?: 3,
+        )
+    }
+
     private fun JSONObject.optStr(key: String): String? = if (isNull(key) || !has(key)) null else optString(key)
     private fun JSONObject.optDbl(key: String): Double? = if (isNull(key) || !has(key)) null else optDouble(key)
 
